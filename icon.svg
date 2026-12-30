@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36" fill="none">
+  <defs>
+    <linearGradient id="prompt-notifications-bell" x1="10" y1="8" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6FC6FF"/>
+      <stop offset="1" stop-color="#3F6FE0"/>
+    </linearGradient>
+  </defs>
+  <path d="M18 8.75a6.5 6.5 0 0 0-6.5 6.5v3.1c0 1.36-.46 2.68-1.31 3.74l-1.4 1.73a.9.9 0 0 0 .7 1.47h17.02a.9.9 0 0 0 .7-1.47l-1.4-1.73a5.86 5.86 0 0 1-1.31-3.74v-3.1a6.5 6.5 0 0 0-6.5-6.5Z" stroke="url(#prompt-notifications-bell)" stroke-width="2.4" stroke-linejoin="round"/>
+  <path d="M14.85 27.1a3.35 3.35 0 0 0 6.3 0" stroke="url(#prompt-notifications-bell)" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="26.8" cy="9.2" r="3.2" fill="url(#prompt-notifications-bell)"/>
+</svg>

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Prompt notifications",
+    "description": "Notify you when a prompt finishes or fails using a desktop notification and a sound. Desktop alerts can be limited to when DSH is in the background while sound still plays while you are in the app. Choose which notification types are active, pick a sound style, and send a test from Settings → General → Notifications. DSH must stay open; desktop notifications also need system permission."
+  }
+}
