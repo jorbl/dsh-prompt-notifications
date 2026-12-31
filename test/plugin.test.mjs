@@ -1,11 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 
 const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
 const meta = JSON.parse(await readFile(new URL('../locale/en.json', import.meta.url), 'utf8'))
 const clientSource = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+const indexPath = new URL('../index.js', import.meta.url)
+const indexSource = await readFile(indexPath, 'utf8')
 const iconSource = await readFile(new URL('../icon.svg', import.meta.url), 'utf8')
+const PILL_RUNNING_FRAMES = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']
 
 let loaded
 globalThis.window = {
@@ -15,18 +18,29 @@ globalThis.window = {
   focus() {},
 }
 await import(new URL('../client.js', import.meta.url).href)
-const fakeReact = {
+// The client destructures hooks once when its factory runs; route them through
+// a mutable implementation so the settings render test can opt into real
+// lightweight hook behavior after other tests have loaded the module.
+const hookImpl = {
   createElement: () => null,
-  useCallback: () => {},
+  useCallback: factory => factory,
   useEffect: () => {},
-  useMemo: () => {},
-  useState: () => [],
+  useMemo: factory => factory(),
+  useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}],
+}
+const fakeReact = {
+  createElement: (...args) => hookImpl.createElement(...args),
+  useCallback: (...args) => hookImpl.useCallback(...args),
+  useEffect: (...args) => hookImpl.useEffect(...args),
+  useMemo: (...args) => hookImpl.useMemo(...args),
+  useState: (...args) => hookImpl.useState(...args),
 }
 const plugin = loaded.factory(name => name === 'react' ? fakeReact : name === 'react-dom' ? { createPortal: () => null } : {})
 const {
   ENTRY_ID, EN, DEFAULTS, SOUND_STYLES,
+  BACKGROUND_STATUS_PREVIEWS,
   createStore, normalizeConfig, buildNotificationCopy,
-  CompletionDetector, NotificationCenter,
+  CompletionDetector, NotificationCenter, PromptNotificationSettings,
 } = plugin.__test
 
 const translate = (key, parameters = {}) => {
@@ -34,7 +48,7 @@ const translate = (key, parameters = {}) => {
   return EN[key].replace(/\{(\w+)\}/g, (_, name) => parameters[name])
 }
 
-test('manifest is a complete, installable DSH bundle for the running release', () => {
+test('manifest is a complete, installable DSH bundle for the running release', async () => {
   assert.equal(manifest.name, '@local/prompt-notifications')
   assert.equal(manifest.engines.dsh, '^0.4.0-rc.2')
   assert.equal(manifest.dsh.bundle.patch, './cordis.patch.yml')
@@ -44,14 +58,43 @@ test('manifest is a complete, installable DSH bundle for the running release', (
   assert.deepEqual(manifest.exports['./client'], './client.js')
   assert.deepEqual(manifest.exports['./locale/*.json'], './locale/*.json')
   assert.deepEqual(manifest.exports['./icon'], './icon.svg')
-  for (const file of ['index.js', 'client.js', 'cordis.patch.yml', 'README.md', 'icon.svg']) {
+  for (const file of [
+    'index.js', 'client.js', 'bridge.js', 'status.js', 'cordis.patch.yml', 'README.md', 'icon.svg',
+    'native/status-companion.exe', 'native/StatusCompanion.cs', 'native/TaskbarPill.cs', 'native/build.ps1',
+  ]) {
     assert.ok(manifest.files.includes(file), `files entry missing ${file}`)
   }
+  for (const pattern of ['assets/*.png']) {
+    assert.ok(manifest.files.includes(pattern), `files entry missing ${pattern}`)
+  }
   assert.equal(manifest.files.includes('locale/*.json'), true)
+  assert.match(indexSource, /export const inject = \['agents'\]/)
+  assert.match(indexSource, /backgroundStatus: Schema\.boolean\(\)/)
   assert.equal(meta.meta.title, 'Prompt notifications')
   assert.ok(meta.meta.description.length > 80)
   assert.ok(iconSource.includes('viewBox="0 0 36 36"'))
   assert.ok(!/<script|<style|foreignObject|onload=/i.test(iconSource))
+
+  for (const file of [
+    'index.js', 'client.js', 'bridge.js', 'status.js', 'cordis.patch.yml', 'README.md', 'icon.svg',
+    'native/status-companion.exe', 'native/StatusCompanion.cs', 'native/TaskbarPill.cs', 'native/build.ps1',
+    'assets/pill-awaiting.png', 'assets/pill-error.png', 'assets/pill-completed.png',
+    ...PILL_RUNNING_FRAMES.map(frame => `assets/pill-running-${frame}.png`),
+  ]) {
+    await access(new URL(`../${file}`, import.meta.url))
+  }
+  const helper = await readFile(new URL('../native/status-companion.exe', import.meta.url))
+  assert.equal(helper.subarray(0, 2).toString('ascii'), 'MZ')
+  const pillFiles = [
+    ...PILL_RUNNING_FRAMES.map(frame => `pill-running-${frame}.png`),
+    'pill-awaiting.png', 'pill-error.png', 'pill-completed.png',
+  ]
+  for (const name of pillFiles) {
+    const png = await readFile(new URL(`../assets/${name}`, import.meta.url))
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${name} PNG signature`)
+    assert.equal(png.readUInt32BE(16), 224, `${name} sprite width`)
+    assert.equal(png.readUInt32BE(20), 96, `${name} sprite height`)
+  }
 })
 
 test('client dependencies include the completion status sub-service and no old dotted key', () => {
@@ -85,7 +128,43 @@ test('config normalization fills defaults and rejects unknown sound styles', () 
     ...DEFAULTS, enabled: false, soundStyle: 'bell',
   })
   assert.equal(normalizeConfig({ soundStyle: 'airhorn' }).soundStyle, 'chime')
+  assert.equal(DEFAULTS.backgroundStatus, true)
+  assert.equal(normalizeConfig({ backgroundStatus: false }).backgroundStatus, false)
   assert.deepEqual(SOUND_STYLES, ['chime', 'bell', 'ping'])
+})
+
+test('taskbar-pill copy and preview key cover all four states without badge artwork or scrolling', () => {
+  assert.equal(EN.backgroundStatusTitle, 'Show status on the DSH taskbar icon')
+  assert.ok(EN.backgroundStatusDescription.includes('taskbar'))
+  assert.ok(EN.backgroundStatusDescription.includes('pill'))
+  assert.ok(EN.backgroundStatusNote.includes('Windows 11 desktop'))
+  assert.equal(BACKGROUND_STATUS_PREVIEWS.length, 4)
+  assert.deepEqual(BACKGROUND_STATUS_PREVIEWS.map(item => item.key), [
+    'running', 'awaiting', 'error', 'completed',
+  ])
+  assert.deepEqual(BACKGROUND_STATUS_PREVIEWS.map(item => EN[item.labelKey]), [
+    'Running / Thinking',
+    'Awaiting Approval / Prompting',
+    'Blocked / Build Error',
+    'Task Completed',
+  ])
+  assert.deepEqual(BACKGROUND_STATUS_PREVIEWS.map(item => item.appearance), [
+    'glow', 'paused', 'error', 'green',
+  ])
+  for (const item of BACKGROUND_STATUS_PREVIEWS) assert.ok(EN[item.descriptionKey])
+  assert.match(clientSource, /pn-overlay-sample--glow/)
+  assert.match(clientSource, /pn-overlay-sample--paused/)
+  assert.match(clientSource, /pn-overlay-sample--error/)
+  assert.match(clientSource, /pn-overlay-sample--green/)
+  assert.match(clientSource, /@keyframes pn-overlay-glow/)
+  assert.match(clientSource, /prefers-reduced-motion/)
+  assert.doesNotMatch(clientSource, /pn-status-icon|pn-status-progress|data:image\//)
+  assert.match(EN.backgroundStatusDescription, /even while DSH is focused/i)
+  assert.match(EN.backgroundStatusDescription, /clears when you focus DSH again/i)
+  assert.match(EN.backgroundStatusDescription, /blue pill/i)
+  assert.match(EN.backgroundStatusDescription, /green pill/i)
+  assert.match(EN.backgroundStatusNote, /no status card/i)
+  assert.match(EN.backgroundStatusNote, /green pill clears/i)
 })
 
 test('notification copy distinguishes finished, failed, unnamed, and test states', () => {
@@ -367,5 +446,90 @@ test('background-only suppresses desktop but can keep sound while focused, and n
     if (previousNotification === undefined) delete globalThis.Notification
     else globalThis.Notification = previousNotification
     globalThis.window = previousWindow
+  }
+})
+
+test('the settings view renders the overlay key and a working taskbar-overlay toggle', async () => {
+  const original = {
+    createElement: hookImpl.createElement,
+    useCallback: hookImpl.useCallback,
+    useEffect: hookImpl.useEffect,
+    useMemo: hookImpl.useMemo,
+    useState: hookImpl.useState,
+  }
+  hookImpl.createElement = (type, props, ...children) => {
+    if (typeof type === 'function') {
+      return type({ ...(props || {}), children: children.length <= 1 ? children[0] : children })
+    }
+    return { type, props: props || {}, children }
+  }
+  try {
+    const collect = (root) => {
+      const nodes = []
+      const walk = node => {
+        if (node === null || node === undefined || typeof node !== 'object') return
+        if (Array.isArray(node)) { for (const child of node) walk(child); return }
+        nodes.push(node)
+        if (Array.isArray(node.children)) walk(node.children)
+      }
+      walk(root)
+      return nodes
+    }
+    const writes = []
+    const tree = PromptNotificationSettings({
+      t: translate,
+      useSettings: selector => selector({
+        status: 'ready',
+        value: { ...DEFAULTS, backgroundStatus: true },
+        writable: true,
+        revision: 1,
+      }),
+      useMutation: selector => selector({ busy: false, error: null, notice: null }),
+      updateSetting: async (field, next) => { writes.push([field, next]); return true },
+      sendTest: async () => {},
+    })
+    const found = collect(tree)
+
+    const cards = found.filter(node => node.props && node.props['data-status'])
+    assert.deepEqual(cards.map(card => card.props['data-status']), [
+      'running', 'awaiting', 'error', 'completed',
+    ])
+    assert.equal(found.filter(node => node.type === 'img').length, 0)
+    const overlaySamples = found.filter(node => typeof node.props?.className === 'string' && node.props.className.includes('pn-overlay-sample--'))
+    assert.deepEqual(overlaySamples.map(node => node.props.className), [
+      'pn-overlay-sample pn-overlay-sample--glow',
+      'pn-overlay-sample pn-overlay-sample--paused',
+      'pn-overlay-sample pn-overlay-sample--error',
+      'pn-overlay-sample pn-overlay-sample--green',
+    ])
+    const statusLists = found.filter(node => node.props && node.props.role === 'list')
+    assert.equal(statusLists.length, 1)
+    const switches = found.filter(node => node.type === 'button' && node.props.role === 'switch')
+    const background = switches.find(node => node.props['aria-label'] === 'Show status on the DSH taskbar icon')
+    assert.ok(background)
+    assert.equal(background.props['aria-checked'], true)
+    background.props.onClick()
+    await Promise.resolve()
+    assert.deepEqual(writes, [['backgroundStatus', false]])
+
+    // Turning the master notification switch off must also disable this row.
+    const offTree = PromptNotificationSettings({
+      t: translate,
+      useSettings: selector => selector({
+        status: 'ready',
+        value: { ...DEFAULTS, enabled: false, backgroundStatus: true },
+        writable: true,
+        revision: 2,
+      }),
+      useMutation: selector => selector({ busy: false, error: null, notice: null }),
+      updateSetting: async () => true,
+      sendTest: async () => {},
+    })
+    const offSwitches = collect(offTree).filter(node => node.type === 'button' && node.props.role === 'switch')
+    const offBackground = offSwitches.find(node => node.props['aria-label'] === 'Show status on the DSH taskbar icon')
+    assert.ok(offBackground)
+    assert.equal(offBackground.props.disabled, true)
+  } finally {
+    Object.assign(hookImpl, original)
   }
 })

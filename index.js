@@ -1,15 +1,17 @@
-/** Host half of the prompt-notifications bundle: owns the persisted preference schema. */
+/** Host half of the prompt-notifications bundle: preferences and the taskbar overlay. */
 
 import Schema from '@deepseek-ai/schemastery'
+import { BackgroundStatusBridge } from './bridge.js'
 
 export const name = 'prompt-notifications'
+export const inject = ['agents']
 
 /** Profile options shown on this plugin's page in Plugins and in General → Notifications. */
 export const Config = Schema.object({
   enabled: Schema.boolean()
     .default(true)
     .volatile()
-    .description('Notify when a prompt finishes or fails.'),
+    .description('Enable prompt notifications and the taskbar overlay.'),
   desktop: Schema.boolean()
     .default(true)
     .volatile()
@@ -34,10 +36,21 @@ export const Config = Schema.object({
     .default(true)
     .volatile()
     .description('Notify when a prompt ends with an error. When off, failed prompts are not reported.'),
+  backgroundStatus: Schema.boolean()
+    .default(true)
+    .volatile()
+    .description('Show a status pill at the Windows 11 taskbar running-pill position under the DSH icon, whether DSH is focused or in the background.'),
 })
 
 /**
- * The browser half owns notification delivery and settings UI. The Host half
- * only validates and persists the Config fields through the settings document.
+ * The browser half owns in-app notification delivery and settings UI. The host
+ * owns the live status fold and the Windows taskbar companion: plugins receive
+ * no Electron window handle, so a small native helper applies ITaskbarList3
+ * overlay icons and the hover tooltip.
  */
-export function apply() {}
+export function apply(ctx, config = {}) {
+  ctx.effect(() => {
+    const bridge = new BackgroundStatusBridge(ctx, config)
+    return bridge.start()
+  }, 'prompt-notifications: taskbar overlay')
+}

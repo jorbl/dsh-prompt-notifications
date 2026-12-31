@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Prompt notifications",
-    "description": "Notify you when a prompt finishes or fails using a desktop notification and a sound. Desktop alerts can be limited to when DSH is in the background while sound still plays while you are in the app. Choose which notification types are active, pick a sound style, and send a test from Settings → General → Notifications. DSH must stay open; desktop notifications also need system permission."
+    "description": "Notify you when a prompt finishes or fails using a desktop notification and a sound, and show the current task at the Windows 11 taskbar running-pill location under DeepSeek Harness's icon, whether DSH is focused or in the background. Running is a blue pill with a slight breathing glow, awaiting approval is amber, blocked or failed work is red, and completion is a green pill of the same shape that clears when DSH regains focus. No status card, badge icon, or scrolling progress line is shown. Preferences live in Settings → General → Notifications. DSH must stay open; desktop notifications also need system permission."
   }
 }

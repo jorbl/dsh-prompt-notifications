@@ -17,12 +17,13 @@ window.__ModuleLoader__.load({
       onlyWhenUnfocused: true,
       soundWhenFocused: true,
       notifyOnError: true,
+      backgroundStatus: true,
     })
     const SOUND_STYLES = Object.freeze(['chime', 'bell', 'ping'])
 
     const EN = {
       title: 'Prompt notifications',
-      description: 'Get notified when a prompt finishes or fails. Desktop alerts are skipped while DSH is focused unless you change that below; sound has its own focused option.',
+      description: 'Get notified when a prompt finishes or fails. Desktop alerts are skipped while DSH is focused unless you change that below; sound has its own focused option. This master switch also controls the taskbar overlay.',
       typesLabel: 'Notification types',
       behaviorLabel: 'Behavior',
       loading: 'Loading notification preferences…',
@@ -45,9 +46,23 @@ window.__ModuleLoader__.load({
       soundWhenFocusedLabel: 'Play sound while DSH is focused',
       soundWhenFocusedDescription: 'Keep the sound when “Only when DSH is in the background” is on. The desktop notification stays muted while DSH is focused.',
       notifyOnErrorLabel: 'Notify when a prompt fails',
-      notifyOnErrorDescription: 'Show a separate error notification when a prompt fails. When off, failed prompts are not reported.',
+      notifyOnErrorDescription: 'Show a separate desktop or sound notification when a prompt fails. When off, the red taskbar overlay bar is still shown.',
+      backgroundStatusLabel: 'Taskbar overlay',
+      backgroundStatusTitle: 'Show status on the DSH taskbar icon',
+      backgroundStatusDescription: 'Show the current task on the Windows taskbar pill under DeepSeek Harness’s icon, even while DSH is focused. Running is a gently breathing blue pill, waiting for approval is amber, errors are red, and a normally completed task is a green pill that clears when you focus DSH again.',
+      backgroundStatusNote: 'Windows 11 desktop app only. No status card, badge icon, or scrolling line. The green pill clears when you focus DSH again, start a new task, or turn the overlay off. Amber and red pills stay until work changes or the overlay is turned off.',
+      backgroundStatusNeedsMaster: 'Turn on Prompt notifications to use the taskbar overlay.',
+      statusStylesLabel: 'Overlay key · shown as the taskbar pill under the DSH icon',
+      statusRunningLabel: 'Running / Thinking',
+      statusRunningDescription: 'Blue pill · slight breathing glow',
+      statusAwaitingLabel: 'Awaiting Approval / Prompting',
+      statusAwaitingDescription: 'Amber pill · action needed',
+      statusErrorLabel: 'Blocked / Build Error',
+      statusErrorDescription: 'Red pill · error, blocked, or output limit',
+      statusCompletedLabel: 'Task Completed',
+      statusCompletedDescription: 'Green pill · completed normally',
       testLabel: 'Send a test notification',
-      testDescription: 'Preview the notification types you have selected right now. Tests ignore the background-only filter.',
+      testDescription: 'Preview the desktop notification and sound you selected right now. Tests ignore the background-only filter; the taskbar overlay follows real task activity.',
       test: 'Send test',
       saveFailed: 'Could not save that change. Try again.',
       testSent: 'Test notification sent.',
@@ -98,6 +113,33 @@ window.__ModuleLoader__.load({
       },
     }
 
+    const BACKGROUND_STATUS_PREVIEWS = Object.freeze([
+      {
+        key: 'running',
+        labelKey: 'statusRunningLabel',
+        descriptionKey: 'statusRunningDescription',
+        appearance: 'glow',
+      },
+      {
+        key: 'awaiting',
+        labelKey: 'statusAwaitingLabel',
+        descriptionKey: 'statusAwaitingDescription',
+        appearance: 'paused',
+      },
+      {
+        key: 'error',
+        labelKey: 'statusErrorLabel',
+        descriptionKey: 'statusErrorDescription',
+        appearance: 'error',
+      },
+      {
+        key: 'completed',
+        labelKey: 'statusCompletedLabel',
+        descriptionKey: 'statusCompletedDescription',
+        appearance: 'green',
+      },
+    ])
+
     const SETTINGS_CSS = `
 .pn-settings { color: var(--dsw-alias-label-primary); }
 .pn-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 16px 0; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
@@ -126,13 +168,32 @@ window.__ModuleLoader__.load({
 .pn-switch-thumb { display: block; width: 16px; height: 16px; border-radius: 50%; corner-shape: round; background: var(--dsw-alias-switch-thumb); transition: transform 120ms ease; }
 .pn-switch[aria-checked='true'] .pn-switch-thumb { background: var(--dsw-alias-label-primary-foreground); transform: translateX(16px); }
 .pn-select:focus-visible, .pn-switch:focus-visible, .pn-btn:focus-visible, .pn-link:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary)); outline-offset: 2px; }
+.pn-status-preview-wrap { padding: 2px 0 18px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
+.pn-status-preview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.pn-status-grid-title { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+.pn-status-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; min-height: 112px; padding: 14px 8px 12px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-alias-bg-layer-1); text-align: center; }
+.pn-status-card[data-status='awaiting'] { border-color: var(--dsw-alias-state-warn-primary); box-shadow: 0 0 0 0.5px var(--dsw-alias-state-warn-primary); }
+.pn-status-stage { display: flex; align-items: center; justify-content: center; width: 64px; height: 28px; margin-bottom: 4px; }
+.pn-status-name { color: var(--dsw-alias-label-primary); font-size: 12px; font-weight: 500; line-height: 16px; }
+.pn-status-caption { color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 15px; }
+.pn-overlay-sample { position: relative; display: block; width: 56px; height: 6px; border-radius: 999px; }
+.pn-overlay-sample--glow { background: linear-gradient(180deg, #a9dcff, #2d8cff); box-shadow: 0 0 8px rgba(79, 168, 255, 0.52), 0 0 3px rgba(169, 220, 255, 0.7); animation: pn-overlay-glow 2s ease-in-out infinite; }
+.pn-overlay-sample--paused { background: linear-gradient(180deg, #ffd46a, #f0a116); box-shadow: 0 0 6px rgba(247, 176, 45, 0.42); }
+.pn-overlay-sample--error { background: linear-gradient(180deg, #ff9299, #e23a47); box-shadow: 0 0 6px rgba(244, 90, 100, 0.42); }
+.pn-overlay-sample--green { background: linear-gradient(180deg, #9af5b7, #34bd67); box-shadow: 0 0 6px rgba(78, 219, 130, 0.42); }
+@keyframes pn-overlay-glow {
+  0%, 100% { box-shadow: 0 0 7px rgba(79, 168, 255, 0.42), 0 0 2px rgba(169, 220, 255, 0.6); filter: brightness(0.99); }
+  50% { box-shadow: 0 0 11px rgba(79, 168, 255, 0.7), 0 0 3px rgba(169, 220, 255, 0.85); filter: brightness(1.03); }
+}
 @media (max-width: 560px) {
   .pn-row { align-items: flex-start; flex-wrap: wrap; gap: 12px 16px; }
   .pn-controls { width: 100%; justify-content: flex-start; }
   .pn-footer .pn-btn { margin-left: auto; }
+  .pn-status-preview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .pn-switch-thumb { transition: none; }
+  .pn-overlay-sample--glow { animation: none; }
 }
 `
 
@@ -619,6 +680,39 @@ window.__ModuleLoader__.load({
             label: t('notifyOnErrorLabel'),
             describedBy: 'pn-error-desc',
           })),
+        h('h4', { className: 'pn-section' }, t('backgroundStatusLabel')),
+        h('div', { className: 'pn-row' },
+          h('div', { className: 'pn-copy' },
+            h('div', { className: 'pn-title' }, t('backgroundStatusTitle')),
+            h('div', { className: 'pn-desc', id: 'pn-background-status-desc' }, t('backgroundStatusDescription')),
+            h('div', { className: 'pn-note', id: 'pn-background-status-note' },
+              value.enabled ? t('backgroundStatusNote') : t('backgroundStatusNeedsMaster'))),
+          h(Switch, {
+            checked: value.backgroundStatus,
+            disabled,
+            onChange: next => { setBoolean('backgroundStatus', next) },
+            label: t('backgroundStatusTitle'),
+            describedBy: 'pn-background-status-desc pn-background-status-note',
+          })),
+        h('div', { className: 'pn-status-preview-wrap' },
+          h('div', { className: 'pn-status-grid-title', id: 'pn-status-styles-label' }, t('statusStylesLabel')),
+          h('div', {
+            className: 'pn-status-preview',
+            role: 'list',
+            'aria-labelledby': 'pn-status-styles-label',
+          }, BACKGROUND_STATUS_PREVIEWS.map(item => h('div', {
+            key: item.key,
+            className: 'pn-status-card',
+            'data-status': item.key,
+            role: 'listitem',
+          },
+          h('div', { className: 'pn-status-stage' },
+            h('div', {
+              className: `pn-overlay-sample pn-overlay-sample--${item.appearance}`,
+              'aria-hidden': 'true',
+            })),
+          h('div', { className: 'pn-status-name' }, t(item.labelKey)),
+          h('div', { className: 'pn-status-caption' }, t(item.descriptionKey)))))),
         h('div', { className: 'pn-row pn-footer' },
           h('div', { className: 'pn-copy' },
             h('div', { className: 'pn-title' }, t('testLabel')),
@@ -700,11 +794,13 @@ window.__ModuleLoader__.load({
         DEFAULTS,
         SOUND_STYLES,
         SOUND_PATTERNS,
+        BACKGROUND_STATUS_PREVIEWS,
         createStore,
         normalizeConfig,
         buildNotificationCopy,
         CompletionDetector,
         NotificationCenter,
+        PromptNotificationSettings,
         readDesktopPermission,
         requestDesktopPermission,
       },

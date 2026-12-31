@@ -1,8 +1,8 @@
 {
   "name": "@local/prompt-notifications",
-  "version": "1.0.0",
+  "version": "1.3.3",
   "private": true,
-  "description": "Notify when a prompt finishes or fails, with desktop and sound options.",
+  "description": "Notify when a prompt finishes or fails, and show a status pill under the DSH Windows taskbar icon.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -14,10 +14,19 @@
   "files": [
     "index.js",
     "client.js",
+    "bridge.js",
+    "status.js",
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
-    "icon.svg"
+    "icon.svg",
+    "native/status-companion.exe",
+    "native/StatusCompanion.cs",
+    "native/TaskbarPill.cs",
+    "native/build.ps1",
+    "native/preview",
+    "assets/*.png",
+    "scripts/make_assets.py"
   ],
   "engines": {
     "dsh": "^0.4.0-rc.2"
